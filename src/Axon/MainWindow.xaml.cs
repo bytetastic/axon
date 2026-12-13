@@ -113,6 +113,7 @@ public partial class MainWindow : Window
         RefreshProjects();
         UpdateRestoreButton();
         ScheduleTestThemeSwitch();
+        ScheduleTestSplit();
 
         if (DemoContent.Enabled) SetupDemo();
         else if (_initialFolder != null) OpenSession(_initialFolder);
@@ -400,10 +401,6 @@ public partial class MainWindow : Window
         SettingsButton.Click += (_, _) => OpenSettings();
         AnimButton.Click += (_, _) => CycleAnimation();
 
-        ExitContinueButton.Click += (_, _) => _current?.Restart(true);
-        ExitNewButton.Click += (_, _) => _current?.Restart(false);
-        ExitCloseButton.Click += (_, _) => { if (_current != null) _ = CloseSession(_current); };
-
         FontSmaller.Click += (_, _) => ChangeFont(-1);
         FontLarger.Click += (_, _) => ChangeFont(+1);
         AnimFull.Checked += (_, _) => SetAnimation("voll");
@@ -423,7 +420,7 @@ public partial class MainWindow : Window
         ContextBox.Click += (_, _) => ApplyInstallOptions();
         WireVoice();
         WireTheme();
-        WireAnswers();
+        WireSplit();
     }
 
     // ───────────────────────────── Tabs ─────────────────────────────
@@ -440,41 +437,55 @@ public partial class MainWindow : Window
             Ambient.Flash(0.45);
         };
         s.PropertyChanged += (_, e) => { if (s == _current && e.PropertyName is nameof(ClaudeSession.StateText) or nameof(ClaudeSession.ClaudeTitle)) UpdateStatus(); };
-        s.View.AnswerNavChanged += () => { if (s == _current) UpdateAnswerNav(); };
+        s.View.AnswerNavChanged += () => PaneOf(s)?.UpdateAnswerNav();
         s.UsageChanged += OnUsageChanged;
         s.ChatChanged += _ => RefreshChats();
         s.View.Notice += t => ShowToast(t);
         s.View.ScreenshotRequested += InsertScreenshot;
         s.View.GridSizeChanged += (c, r) => { if (s == _current) StatusGrid.Text = $"{c} × {r}"; };
         s.View.Visibility = Visibility.Collapsed;
-        TerminalHost.Children.Add(s.View);
         _sessions.Add(s);
 
         _settings.TouchRecent(folder);
         _settings.Save();
         RefreshProjects();
 
-        Select(s);
+        // geteilte Ansicht mit nur einem Tab: der neue kommt daneben
+        if (_openBeside && _current != null) ShowBeside(s, focus: true);
+        else Select(s);
         Field.GrowDendrite();
         return s;
     }
 
+    /// <summary>
+    /// Tab auswählen. Ist er schon in einer Fläche zu sehen, wird nur diese aktiv; sonst ersetzt er den Inhalt der aktiven Fläche.
+    /// </summary>
     void Select(ClaudeSession s)
     {
         if (_current == s && PanelHost.Visibility == Visibility.Visible) { FocusTerminal(); return; }
-        _current = s;
-        foreach (var x in _sessions)
-        {
-            x.IsSelected = x == s;
-            x.View.Visibility = x == s ? Visibility.Visible : Visibility.Collapsed;
-        }
+        if (_current != null && _current != s && _sessions.Contains(_current)) _previous = _current;
         ShowWelcome(false);
-        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-        s.View.BeginAnimation(OpacityProperty, fade);
+        var pane = PaneOf(s);
+        if (pane == null)
+        {
+            pane = ActivePane;
+            pane.Show(s, fade: true);
+        }
+        _activePane = pane == PaneB ? 1 : 0;
+        _current = s;
+        s.View.RefreshAnswerNav();
+        pane.UpdateAnswerNav();
+        AfterActiveChanged();
+    }
+
+    /// <summary>Alles, was an der aktiven Sitzung hängt: Titel, Statusleiste, Stimmung, Fokus.</summary>
+    void AfterActiveChanged()
+    {
+        var s = _current;
+        if (s == null) return;
+        SyncPanes(true);
         Title = "Axon – " + s.TabTitle;
         StatusGrid.Text = s.View.Cols > 0 ? $"{s.View.Cols} × {s.View.RowsCount}" : "";
-        s.View.RefreshAnswerNav();
-        UpdateAnswerNav();
         UpdateStatus();
         UpdateMood();
         UpdateExitCard();
@@ -499,12 +510,22 @@ public partial class MainWindow : Window
             if (r != 0) return;
         }
         int idx = _sessions.IndexOf(s);
+        if (idx < 0) return; // schon geschlossen (z. B. doppelt geklickt, während der Dialog offen war)
+        var pane = PaneOf(s);
+        bool wasSplit = IsSplit;
         s.Close();
-        TerminalHost.Children.Remove(s.View);
+        pane?.Clear();
+        TerminalPane.Detach(s.View);
         _sessions.Remove(s);
         _lastNotified.Remove(s.Id);
+        if (_previous == s) _previous = null;
         if (s.ChatId != null) RefreshChats();
-        if (_current == s)
+        if (pane != null && wasSplit)
+        {
+            // geteilte Ansicht: die andere Fläche bleibt allein übrig
+            Unsplit((pane == PaneA ? PaneB : PaneA).Session);
+        }
+        else if (_current == s)
         {
             _current = null;
             if (_sessions.Count > 0) Select(_sessions[Math.Clamp(idx, 0, _sessions.Count - 1)]);
@@ -528,7 +549,7 @@ public partial class MainWindow : Window
             StatusFolder.Text = "";
             StatusGrid.Text = "";
             Field.Mood = Mood.Calm;
-            Aura.Mood = Mood.Calm;
+            PaneA.Aura.Mood = Mood.Calm;
             UpdateRestoreButton();
             UpdateUsage();
         }
@@ -941,13 +962,17 @@ public partial class MainWindow : Window
         if (s == _current)
         {
             UpdateStatus();
+            if (now == SessionState.Done && old == SessionState.Working) Ambient.Flash(0.8);
+        }
+        if (IsShown(s))
+        {
             UpdateMood();
             UpdateExitCard();
-            if (now == SessionState.Done && old == SessionState.Working) Ambient.Flash(0.8);
         }
         UpdateTaskbar();
 
-        bool away = !IsActive || s != _current;
+        // „weg“ = nicht zu sehen; in der geteilten Ansicht zählt auch die andere Fläche als gesehen
+        bool away = !IsActive || !IsShown(s);
         if (now == SessionState.Done && old == SessionState.Working)
         {
             if (away) s.Unseen = true;
@@ -966,7 +991,7 @@ public partial class MainWindow : Window
 
     void OnSessionMessage(ClaudeSession s, string text)
     {
-        bool away = !IsActive || s != _current;
+        bool away = !IsActive || !IsShown(s);
         Notify(s, "Claude", $"{s.TabTitle} · {text}", away);
     }
 
@@ -983,7 +1008,7 @@ public partial class MainWindow : Window
 
     void MarkCurrentSeen()
     {
-        if (_current != null) _current.Unseen = false;
+        foreach (var s in _sessions) if (IsShown(s)) s.Unseen = false;
     }
 
     void UpdateStatus()
@@ -1058,9 +1083,10 @@ public partial class MainWindow : Window
         UsageCardView.Update(u, five, week, _statusLineBlocked);
     }
 
-    void UpdateMood()
+    Mood MoodOf(ClaudeSession? s)
     {
-        var m = _current?.State switch
+        if (_demoMood is { } demo) return demo;
+        return s?.State switch
         {
             SessionState.Working => Mood.Working,
             SessionState.Attention => Mood.Attention,
@@ -1068,10 +1094,16 @@ public partial class MainWindow : Window
             SessionState.Error => Mood.Error,
             _ => Mood.Calm,
         };
-        if (_demoMood is { } demo) m = demo;
+    }
+
+    /// <summary>Hintergrund folgt der aktiven Sitzung, das Licht am Rand jeder Fläche ihrer eigenen.</summary>
+    void UpdateMood()
+    {
+        var m = MoodOf(_current);
         Field.Mood = m;
-        Aura.Mood = m;
         Ambient.Mood = m;
+        PaneA.Aura.Mood = MoodOf(PaneA.Session ?? _current);
+        if (IsSplit) PaneB.Aura.Mood = MoodOf(PaneB.Session);
     }
 
     void UpdateTaskbar()
@@ -1092,14 +1124,8 @@ public partial class MainWindow : Window
 
     void UpdateExitCard()
     {
-        var s = _current;
-        if (s != null && s.State == SessionState.Exited)
-        {
-            ExitText.Text = $"Claude Code wurde beendet (Code {s.ExitCode}). Das Gespräch ist gespeichert.";
-            ExitCard.Visibility = Visibility.Visible;
-            ExitCard.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300)));
-        }
-        else ExitCard.Visibility = Visibility.Collapsed;
+        PaneA.UpdateExitCard();
+        if (IsSplit) PaneB.UpdateExitCard();
     }
 
     void UpdateFocusPoint()
@@ -1136,6 +1162,7 @@ public partial class MainWindow : Window
             {
                 case Key.T: PickFolderAndOpen(); break;
                 case Key.D: if (_current != null) OpenSession(_current.Folder); break;
+                case Key.E: ToggleSplit(); break;
                 case Key.W: if (_current != null) _ = CloseSession(_current); break;
                 case Key.O: PickFolderAndOpen(); break;
                 case Key.B: ToggleSidebar(); break;
@@ -1421,7 +1448,8 @@ public partial class MainWindow : Window
         var level = _settings.Animation switch { "dezent" => AnimationLevel.Subtle, "aus" => AnimationLevel.Off, _ => AnimationLevel.Full };
         string perf = Environment.GetEnvironmentVariable("AXON_PERF") ?? "";
         Field.Level = perf.Contains("nofield") ? AnimationLevel.Off : level;
-        Aura.Level = perf.Contains("noaura") ? AnimationLevel.Off : level;
+        PaneA.Aura.Level = PaneB.Aura.Level = perf.Contains("noaura") ? AnimationLevel.Off : level;
+        PaneA.AnimationsOff = PaneB.AnimationsOff = level == AnimationLevel.Off;
         Ambient.Level = perf.Contains("noambient") ? AnimationLevel.Off : level;
         TerminalView.CursorBreathing = level != AnimationLevel.Off;
         TerminalView.FlashAnswers = level != AnimationLevel.Off;

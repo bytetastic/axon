@@ -176,6 +176,21 @@ public sealed class ClaudeSession : INotifyPropertyChanged
         }
     }
 
+    bool _isBeside;
+
+    /// <summary>Geteilte Ansicht: in der anderen, nicht aktiven Fläche zu sehen.</summary>
+    public bool IsBeside
+    {
+        get => _isBeside;
+        set
+        {
+            if (_isBeside == value) return;
+            _isBeside = value;
+            if (value) Unseen = false;
+            OnChanged();
+        }
+    }
+
     public string StateText => State switch
     {
         SessionState.Starting => "Startet …",

@@ -181,6 +181,8 @@ public partial class MainWindow
                 VoicePill.ToolTip = $"{_voiceDevice} · klicken beendet die Aufnahme";
                 VoiceWave.Run(true);
                 _voiceClock.Start();
+                // geteilte Ansicht: unter die Fläche, in die diktiert wird
+                VoicePillShift.X = PaneCenterOffset(_voiceTarget);
                 if (VoicePill.Visibility != Visibility.Visible || VoicePill.Opacity < 1)
                 {
                     VoicePill.Visibility = Visibility.Visible;

@@ -37,6 +37,8 @@ public sealed class AppSettings
     public List<string> PinnedChats { get; set; } = new();
     /// <summary>Favoriten-Bereich der Seitenleiste aufgeklappt.</summary>
     public bool FavoritesOpen { get; set; } = true;
+    /// <summary>Geteilte Ansicht: Anteil der linken Fläche an der Breite (0,5 = Mitte).</summary>
+    public double SplitRatio { get; set; } = 0.5;
     public bool InstallPromptDismissed { get; set; }
 
     public double? WinLeft { get; set; }

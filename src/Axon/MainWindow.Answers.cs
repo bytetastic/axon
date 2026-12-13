@@ -7,54 +7,9 @@ using System.Windows.Threading;
 
 namespace Axon;
 
-/// <summary>Zwischen Claudes Antworten springen (Pfeile rechts im Terminal) und Tabs für die Sitzung umbenennen.</summary>
+/// <summary>Tabs für die Sitzung umbenennen. (Die Antwort-Pfeile sitzen in jeder <see cref="TerminalPane"/>.)</summary>
 public partial class MainWindow
 {
-    const double AnswerNavIdle = 0.6;
-
-    void WireAnswers()
-    {
-        AnswerUpButton.Click += (_, _) => JumpAnswer(-1);
-        AnswerDownButton.Click += (_, _) => JumpAnswer(+1);
-        AnswerNav.MouseEnter += (_, _) => FadeAnswerNav(1);
-        AnswerNav.MouseLeave += (_, _) => FadeAnswerNav(AnswerNavIdle);
-    }
-
-    void JumpAnswer(int dir)
-    {
-        if (_current == null) return;
-        _current.View.JumpToAnswer(dir);
-        FocusTerminal();
-    }
-
-    /// <summary>Pfeile an den aktuellen Tab anpassen: nur sichtbar, wenn es Antworten gibt.</summary>
-    void UpdateAnswerNav()
-    {
-        var (any, up, down) = _current?.View.AnswerNav ?? default;
-        AnswerUpButton.IsEnabled = up;
-        AnswerDownButton.IsEnabled = down;
-        if (any && AnswerNav.Visibility != Visibility.Visible)
-        {
-            AnswerNav.Visibility = Visibility.Visible;
-            FadeAnswerNav(AnswerNav.IsMouseOver ? 1 : AnswerNavIdle);
-        }
-        else if (!any && AnswerNav.Visibility == Visibility.Visible)
-        {
-            AnswerNav.BeginAnimation(OpacityProperty, null);
-            AnswerNav.Opacity = 0;
-            AnswerNav.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    void FadeAnswerNav(double to)
-    {
-        if (_settings.Animation == "aus") { AnswerNav.BeginAnimation(OpacityProperty, null); AnswerNav.Opacity = to; return; }
-        AnswerNav.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(220))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-        });
-    }
-
     // ───────────────────────────── Tab umbenennen ─────────────────────────────
 
     void BeginRename(ClaudeSession s)

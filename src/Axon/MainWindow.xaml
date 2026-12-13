@@ -91,9 +91,12 @@
             </DataTemplate.Triggers>
         </DataTemplate>
         <!-- Rechtsklick auf einen Tab; DataContext ist die ClaudeSession -->
-        <ContextMenu x:Key="TabMenu" x:Shared="False">
+        <ContextMenu x:Key="TabMenu" x:Shared="False" Opened="TabMenu_Opened">
             <MenuItem Header="Umbenennen" InputGestureText="Doppelklick" Click="TabMenuRename_Click"/>
             <MenuItem Header="Ordnernamen wiederherstellen" Click="TabMenuResetName_Click" IsEnabled="{Binding HasCustomTitle}"/>
+            <Separator Tag="splitsep"/>
+            <MenuItem Header="Daneben anzeigen" Tag="beside" Click="TabMenuBeside_Click"/>
+            <MenuItem Header="Geteilte Ansicht beenden" Tag="unsplit" InputGestureText="Strg+Umschalt+E" Click="TabMenuUnsplit_Click"/>
             <Separator/>
             <MenuItem Header="Tab schließen" InputGestureText="Strg+Umschalt+W" Click="TabMenuClose_Click"/>
         </ContextMenu>
@@ -176,6 +179,12 @@
                                     <DataTrigger Binding="{Binding Unseen}" Value="True">
                                         <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource MintBrush}"/>
                                     </DataTrigger>
+                                    <!-- geteilte Ansicht: in der anderen Fläche sichtbar – leiser markiert als der aktive Tab -->
+                                    <DataTrigger Binding="{Binding IsBeside}" Value="True">
+                                        <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Accent0FBrush}"/>
+                                        <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource Accent1FBrush}"/>
+                                        <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                         <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Accent1FBrush}"/>
                                         <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource Accent3ABrush}"/>
@@ -206,6 +215,20 @@
                     </Grid>
                     <Button x:Name="ScreenshotButton" Style="{StaticResource IconButton}" Content="&#xE722;"
                             ToolTip="Letzten Screenshot einfügen (Strg+Umschalt+S)"/>
+                    <!-- Geteilte Ansicht: zwei Tabs nebeneinander -->
+                    <Button x:Name="SplitButton" Style="{StaticResource IconButton}" ToolTip="Zwei Tabs nebeneinander (Strg+Umschalt+E)">
+                        <Grid Width="17" Height="13">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="2"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="SplitIconA" CornerRadius="2.5" BorderThickness="1.3"
+                                    BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                            <Border x:Name="SplitIconB" Grid.Column="2" CornerRadius="2.5" BorderThickness="1.3"
+                                    BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Grid>
+                    </Button>
                     <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="Einstellungen (Strg+,)"/>
                 </StackPanel>
 
@@ -393,39 +416,26 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Terminal -->
+                    <!-- Terminal: eine Fläche, in der geteilten Ansicht zwei nebeneinander (MainWindow.Split.cs) -->
                     <Grid x:Name="PanelHost" Visibility="Collapsed">
-                        <Border x:Name="Panel" CornerRadius="14" Background="{DynamicResource PanelBrush}">
-                            <Grid>
-                                <Border CornerRadius="14" IsHitTestVisible="False" Background="{DynamicResource PanelSheenBrush}"/>
-                                <Grid x:Name="TerminalHost" Margin="2"/>
-                                <!-- Zwischen Claudes Antworten springen: rechts mittig, dezent; voll sichtbar beim Darüberfahren -->
-                                <Border x:Name="AnswerNav" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,18,0" Padding="3"
-                                        CornerRadius="14" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource Accent26Brush}" BorderThickness="1"
-                                        Visibility="Collapsed" Opacity="0">
-                                    <StackPanel>
-                                        <Button x:Name="AnswerUpButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="11" Focusable="False"
-                                                Content="&#xE70E;" ToolTip="Zur vorherigen Antwort von Claude"/>
-                                        <Ellipse x:Name="AnswerNavNode" Width="5" Height="5" Margin="0,3" Fill="{DynamicResource MintBrush}" HorizontalAlignment="Center"/>
-                                        <Button x:Name="AnswerDownButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="11" Focusable="False"
-                                                Content="&#xE70D;" ToolTip="Zur nächsten Antwort – nach der letzten ganz nach unten"/>
-                                    </StackPanel>
-                                </Border>
-                                <Border x:Name="ExitCard" Visibility="Collapsed" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
-                                        CornerRadius="14" Padding="22,16" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,26">
-                                    <StackPanel Orientation="Horizontal">
-                                        <StackPanel VerticalAlignment="Center" Margin="0,0,22,0">
-                                            <TextBlock x:Name="ExitTitle" Text="Sitzung beendet" FontFamily="{StaticResource DisplayFont}" FontSize="16"/>
-                                            <TextBlock x:Name="ExitText" Foreground="{DynamicResource TextDimBrush}" FontSize="12" Margin="0,3,0,0"/>
-                                        </StackPanel>
-                                        <Button x:Name="ExitContinueButton" Style="{StaticResource PrimaryButton}" Content="Fortsetzen" VerticalAlignment="Center"/>
-                                        <Button x:Name="ExitNewButton" Style="{StaticResource GhostButton}" Content="Neues Gespräch" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                        <Button x:Name="ExitCloseButton" Style="{StaticResource GhostButton}" Content="Tab schließen" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Border>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="PaneColA" Width="*"/>
+                            <ColumnDefinition x:Name="SplitCol" Width="0"/>
+                            <ColumnDefinition x:Name="PaneColB" Width="0"/>
+                        </Grid.ColumnDefinitions>
+                        <local:TerminalPane x:Name="PaneA"/>
+                        <!-- Trennlinie: mit der Maus verschieben, Doppelklick = Mitte -->
+                        <Border x:Name="Splitter" Grid.Column="1" Background="Transparent" Cursor="SizeWE" Visibility="Collapsed"
+                                ToolTip="Ziehen zum Verschieben · Doppelklick: Mitte">
+                            <Grid IsHitTestVisible="False">
+                                <Rectangle x:Name="SplitterLine" Width="1" Margin="0,30" Fill="{DynamicResource Accent14Brush}" HorizontalAlignment="Center"/>
+                                <Ellipse x:Name="SplitterGlow" Width="16" Height="16" Fill="{DynamicResource NodeGlowBrush}" Opacity="0"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Rectangle x:Name="SplitterGrip" Width="3" Height="34" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource Accent3ABrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
-                        <v:PanelAura x:Name="Aura" CornerRadius="14"/>
+                        <local:TerminalPane x:Name="PaneB" Grid.Column="2" Visibility="Collapsed"/>
                     </Grid>
 
                     <StackPanel x:Name="ToastHost" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,22,18" IsHitTestVisible="False"/>
